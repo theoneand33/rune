@@ -1,7 +1,8 @@
 //! A Wayland layer-shell surface for overlays: `zwlr_layer_shell_v1` on winit's own display
 //! connection, in a private event queue with its own seat. The surface reserves no space;
 //! input regions and the rendered buffer share a commit. Global pointer observation and
-//! capture exclusion are unavailable. wgpu draws through the raw `wl_surface`.
+//! capture exclusion are unavailable. wgpu draws through the raw `wl_surface`. Drag and drop
+//! goes through the seat's data device (`dnd`).
 
 use std::os::fd::{OwnedFd, RawFd};
 use std::ptr::NonNull;
@@ -33,6 +34,8 @@ mod activation;
 mod compose;
 mod dead;
 mod devices;
+mod dnd;
+pub(crate) use dnd::FileInput;
 mod globals;
 mod outside;
 mod role;
@@ -53,6 +56,7 @@ pub(crate) enum Input {
     KeyModifierState(crate::KeyModifierState),
     Ime(crate::Ime),
     OutsidePress(crate::PointerButton),
+    Files(FileInput),
 }
 
 /// Which surface on this private seat the pointer currently occupies: the overlay's own
@@ -165,6 +169,7 @@ pub(in crate::platform) struct State {
     lock_surface_id: Option<u64>,
     /// True once `ext_session_lock_surface_v1.configure` was received and acked.
     lock_configured: bool,
+    dnd: dnd::Dnd,
 }
 
 impl Dispatch<WlSeat, ()> for State {

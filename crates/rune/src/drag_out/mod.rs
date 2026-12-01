@@ -11,8 +11,11 @@
 //!
 //! macOS runs the session with `NSDraggingSource`, Windows with OLE's `DoDragDrop` and the shell's
 //! drag image (`windows`), Wayland with `wl_data_source` sharing `platform::wayland::drop`'s
-//! per-display `wl_data_device` (`platform::wayland::drag_source`), and X11 (with the `x11`
-//! feature) with XDND v5 over `x11rb` (`platform::x11::drag_source`).
+//! per-display `wl_data_device` (`platform::wayland::drag_source`), Wayland layer-shell overlays
+//! through their own seat's `wl_data_device` (`platform::layer_shell`), and X11 (with the `x11`
+//! feature) with XDND v5 over `x11rb` (`platform::x11::drag_source`). An XWayland overlay doesn't
+//! start one: there `drag_out` is ignored and the element keeps its ordinary press and `on_drag`
+//! behaviour.
 //!
 //! Windows start the session from the mouse-dragged event AppKit is delivering. Overlay panels
 //! track the pointer by polling, so there may be no such event; the overlay then builds a
@@ -49,6 +52,17 @@ pub(crate) const fn supported(wayland: bool) -> bool {
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const fn supported_overlay() -> bool {
     cfg!(any(target_os = "macos", target_os = "windows"))
+}
+
+/// Whether an overlay's winit window starts OS drag sessions: macOS panels, Windows overlays and
+/// X11 windows. On Wayland only host windows share `platform::wayland::drop`'s data device, so an
+/// overlay's toplevel there doesn't.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn overlay_window_drags(window: &winit::window::Window) -> bool {
+    #[cfg(x11)]
+    if crate::platform::x11::window_ids(window).is_some() { return true; }
+    let _ = window;
+    supported_overlay()
 }
 
 /// Pointer travel (points, straight-line) from the press before a drag session starts.
@@ -796,7 +810,7 @@ pub(crate) fn begin(
 /// The item's own image, else the snapshot, over the item's backing colour if it has one.
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows", all(unix, not(target_os = "ios"), not(target_os = "android")))), allow(dead_code))]
-fn picture(item: &DragItem, snapshot: Option<DragImage>) -> Option<DragImage> {
+pub(crate) fn picture(item: &DragItem, snapshot: Option<DragImage>) -> Option<DragImage> {
     let picture = item.drag_image().cloned().or(snapshot)?;
     match item.backing() {
         Some(backing) => picture.over(backing).or(Some(picture)),
@@ -805,8 +819,49 @@ fn picture(item: &DragItem, snapshot: Option<DragImage>) -> Option<DragImage> {
 }
 
 /// The path offered as text when a file drag has no text of its own.
-#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows", all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))), allow(dead_code))]
 fn path_text(path: &Path) -> String { path.to_string_lossy().into_owned() }
+
+/// What a drag offers on X11 and Wayland, by MIME type: files as a `text/uri-list`, text (the
+/// item's own, else the paths, a line each) and PNG data.
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+pub(crate) fn mime_data(item: &DragItem) -> Vec<(&'static str, std::sync::Arc<[u8]>)> {
+    let mut out: Vec<(&'static str, std::sync::Arc<[u8]>)> = Vec::new();
+    if !item.paths().is_empty() { out.push(("text/uri-list", uri_list(item.paths()).into_bytes().into())); }
+    let text = item.plain_text().map(str::to_owned)
+        .or_else(|| (!item.paths().is_empty()).then(|| item.paths().iter().map(|p| path_text(p)).collect::<Vec<_>>().join("\n")));
+    if let Some(text) = text {
+        let text: std::sync::Arc<[u8]> = text.into_bytes().into();
+        for mime in ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"] { out.push((mime, text.clone())); }
+    }
+    if let Some(png) = item.png_data() { out.push(("image/png", png.into())); }
+    out
+}
+
+/// `paths` as a `text/uri-list` (RFC 2483): a percent-encoded `file://` URL a line, each ending
+/// in CRLF.
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+pub(crate) fn uri_list(paths: &[PathBuf]) -> String {
+    use std::fmt::Write;
+    use std::os::unix::ffi::OsStrExt;
+    let mut out = String::new();
+    for path in paths {
+        out.push_str("file://");
+        for &b in path.as_os_str().as_bytes() {
+            if b.is_ascii_alphanumeric() || b"/-._~".contains(&b) { out.push(b as char) } else { write!(out, "%{b:02X}").ok(); }
+        }
+        out.push_str("\r\n");
+    }
+    out
+}
+
+/// The local files a `text/uri-list` names. Comments, other schemes and URLs that aren't UTF-8
+/// once decoded are skipped.
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+pub(crate) fn uri_list_paths(list: &str) -> Vec<PathBuf> {
+    list.lines().map(str::trim).filter(|l| l.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("file:")))
+        .filter_map(|l| crate::image::file_path(l).ok()).collect()
+}
 
 #[cfg(test)]
 mod tests;

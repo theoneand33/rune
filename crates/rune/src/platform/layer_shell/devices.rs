@@ -83,6 +83,7 @@ impl Dispatch<WlPointer, ()> for State {
                 state.input_serial.step(activation_machine::InputEvent::PointerButton { serial, inside: true, pressed });
                 match pointer::button_from_linux(button) {
                     crate::PointerButton::Primary => {
+                        state.dnd.press = pressed.then_some(serial);
                         state.input.push(Input::Button(pressed));
                         if pressed && let Some(xkb) = &state.xkb {
                             let masks = state.xkb_mod_masks;

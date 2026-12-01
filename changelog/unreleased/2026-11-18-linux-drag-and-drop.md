@@ -1,0 +1,1 @@
+- Linux drag and drop for Wayland layer-shell overlays: an overlay takes file drops (`on_drop_files`, `on_drop_hover`) through its seat's `wl_data_device`, and starts `drag_out` sessions there with the element's picture as the drag icon. X11 overlay windows start `drag_out` sessions through the XDND backend host windows use.

@@ -328,6 +328,10 @@ pub(in crate::overlay) struct OverlayCore {
     native: Option<crate::platform::win32::OverlayWindow>,
     #[cfg(x11)]
     x11: Option<crate::platform::x11::overlay::InputWindow>,
+    /// Marks the overlay's X window as the app's own for `DragItem::within_app`, and cancels a
+    /// drag it started when the window goes.
+    #[cfg(x11)]
+    x11_drag_window: Option<crate::platform::x11::drag_source::WindowGuard>,
     /// Keeps this display's shared Wayland layer-shell globals alive across overlay hide/show
     /// cycles so hiding the last visible overlay does not re-create a `wl_registry` or re-bind
     /// `wl_compositor` on the next show.
@@ -510,6 +514,8 @@ impl OverlayCore {
             native: None,
             #[cfg(x11)]
             x11: None,
+            #[cfg(x11)]
+            x11_drag_window: None,
             #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
             wayland_globals: None,
             mods: Default::default(),

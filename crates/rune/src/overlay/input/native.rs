@@ -54,6 +54,29 @@ impl OverlayCore {
     pub(in crate::overlay) fn begin_drag_out(&mut self, rt: &mut RuntimeCore) {
         let Some(start) = rt.take_drag_out() else { return };
         self.dirty = true;
+        #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+        if let Some(Live { backing: Backing::Layer(_), config, scale, .. }) = self.surface.live() {
+            let (size, scale) = ((config.width, config.height), *scale);
+            let image = match (&self.gpu, &self.renderer) {
+                (Some(gpu), Some(renderer)) if start.item.drag_image().is_none() =>
+                    crate::drag_out::snapshot(gpu, renderer, size, scale, rt.clear_color(), start.rect),
+                _ => None,
+            };
+            start.item.image_shown(image.as_ref());
+            let picture = crate::drag_out::picture(&start.item, image);
+            let (sink, path) = (rt.drag_end_sink(), start.path.clone());
+            let wake = crate::sync::lock_unpoisoned(&self.shared.wake).clone();
+            let done: Box<dyn FnOnce(crate::DragOutcome)> = Box::new(move |outcome| {
+                sink.borrow_mut().push((path, outcome));
+                if let Some(wake) = wake { wake(); }
+            });
+            if let Some(Live { backing: Backing::Layer(layer), .. }) = self.surface.live_mut() {
+                layer.start_drag(start, picture, scale.round() as i32, done);
+            }
+            self.apply_input(rt);
+            self.apply_cursor(rt);
+            return;
+        }
         let Some(window) = self.live_window().cloned() else {
             rt.drag_end_sink().borrow_mut().push((start.path.clone(), crate::DragOutcome::Cancelled));
             return;
