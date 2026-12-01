@@ -581,7 +581,7 @@ impl Host {
             if interactive {
                 rt.enable_async_system_fallbacks();
             }
-            rt.set_os_drag(crate::drag_out::supported(wayland));
+            rt.set_os_drag(crate::drag_out::SUPPORTED);
             rt.transparent = options.transparent;
             rt.track_marks = has_comp;
             rt.wall_start = Some(crate::time::now());

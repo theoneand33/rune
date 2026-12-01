@@ -259,7 +259,7 @@ fn begin_host_drag_out(
         gpu, renderer, size: (l.config.width, l.config.height), scale,
     });
     let handle = native_handle.clone();
-    crate::drag_out::begin_from(&l.window, rt, start, source, move || handle.send(WakeEvent::App));
+    crate::drag_out::begin_from(&l.window, rt, start, source, std::sync::Arc::new(move || handle.send(WakeEvent::App)));
     l.apply_cursor_core(rt, false);
 }
 
