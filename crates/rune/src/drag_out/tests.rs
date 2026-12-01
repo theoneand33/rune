@@ -372,3 +372,16 @@ fn drag_out_begin_early_return_contains_a_panicking_end_callback() {
     });
     assert!(unwound.is_ok(), "the end callback's panic is caught inside begin");
 }
+
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+#[test]
+fn file_drags_travel_as_a_uri_list() {
+    let paths = [PathBuf::from("/home/me/Report final.pdf"), PathBuf::from("/tmp/100%~ü.txt")];
+    let list = uri_list(&paths);
+    assert_eq!(list, "file:///home/me/Report%20final.pdf\r\nfile:///tmp/100%25~%C3%BC.txt\r\n");
+    assert_eq!(uri_list_paths(&list), paths);
+    let foreign = "# a comment\r\n日本語\r\nhttps://example.com/a.png\r\nFILE://localhost/srv/a%20b\nfile:///bad%ff\n";
+    assert_eq!(uri_list_paths(foreign), [PathBuf::from("/srv/a b")]);
+    let offered: Vec<_> = mime_data(&DragItem::new().file("/a")).into_iter().map(|(m, _)| m).collect();
+    assert_eq!(offered, ["text/uri-list", "text/plain;charset=utf-8", "UTF8_STRING", "text/plain"]);
+}

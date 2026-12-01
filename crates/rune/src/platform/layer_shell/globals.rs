@@ -20,6 +20,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use wayland_backend::client::{Backend, WaylandError};
 use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_compositor::WlCompositor;
+use wayland_client::protocol::wl_data_device_manager::WlDataDeviceManager;
+use wayland_client::protocol::wl_shm::WlShm;
 use wayland_client::protocol::wl_output::{self, WlOutput};
 use wayland_client::protocol::wl_region::WlRegion;
 use wayland_client::protocol::wl_registry::{self, WlRegistry};
@@ -96,6 +98,8 @@ struct GlobalsState {
     idle_inhibit_manager: Option<(u32, ZwpIdleInhibitManagerV1)>,
     text_input_manager: Option<(u32, ZwpTextInputManagerV3)>,
     activation: Option<(u32, XdgActivationV1)>,
+    data_device_manager: Option<(u32, WlDataDeviceManager)>,
+    shm: Option<(u32, WlShm)>,
     blur_initialized: bool,
     ext_blur: Option<(u32, ExtBackgroundEffectManagerV1)>,
     ext_blur_capable: bool,
@@ -151,6 +155,17 @@ impl Dispatch<WlRegistry, GlobalListContents> for GlobalsState {
                 {
                     act.destroy();
                 }
+                // Neither has a destructor request at the versions bound.
+                if state.data_device_manager.as_ref().is_some_and(|(n, _)| *n == name)
+                    && let Some((_, manager)) = state.data_device_manager.take()
+                {
+                    conn.backend().destroy_object(&manager.id()).ok();
+                }
+                if state.shm.as_ref().is_some_and(|(n, _)| *n == name)
+                    && let Some((_, shm)) = state.shm.take()
+                {
+                    conn.backend().destroy_object(&shm.id()).ok();
+                }
                 if state.ext_blur.as_ref().is_some_and(|(n, _)| *n == name)
                     && let Some((_, ext)) = state.ext_blur.take()
                 {
@@ -194,6 +209,14 @@ impl Dispatch<ZwpIdleInhibitManagerV1, ()> for GlobalsState {
 
 impl Dispatch<ZwpTextInputManagerV3, ()> for GlobalsState {
     fn event(_: &mut Self, _: &ZwpTextInputManagerV3, _: <ZwpTextInputManagerV3 as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+impl Dispatch<WlDataDeviceManager, ()> for GlobalsState {
+    fn event(_: &mut Self, _: &WlDataDeviceManager, _: <WlDataDeviceManager as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+impl Dispatch<WlShm, ()> for GlobalsState {
+    fn event(_: &mut Self, _: &WlShm, _: <WlShm as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
 }
 
 impl Dispatch<XdgActivationV1, ()> for GlobalsState {
@@ -716,6 +739,17 @@ impl SharedGlobals {
         self.bind_singleton("zwp_text_input_manager_v3", 1, |s| &mut s.text_input_manager)
     }
 
+    /// Returns the shared `wl_data_device_manager` (version 3, for drag actions), binding it at
+    /// most once while advertised.
+    pub(super) fn data_device_manager(&self) -> Option<WlDataDeviceManager> {
+        self.bind_singleton("wl_data_device_manager", 3, |s| &mut s.data_device_manager)
+    }
+
+    /// Returns the shared `wl_shm`, binding it at most once while advertised.
+    pub(super) fn shm(&self) -> Option<WlShm> {
+        self.bind_singleton("wl_shm", 1, |s| &mut s.shm)
+    }
+
     /// Returns the shared `xdg_activation_v1`, binding it at most once while advertised.
     pub(super) fn activation(&self) -> Option<XdgActivationV1> {
         self.bind_singleton("xdg_activation_v1", 1, |s| &mut s.activation)
@@ -855,6 +889,12 @@ impl Drop for SharedGlobals {
         }
         if let Some((_, act)) = inner.state.activation.take() {
             act.destroy();
+        }
+        if let Some((_, manager)) = inner.state.data_device_manager.take() {
+            backend.destroy_object(&manager.id()).ok();
+        }
+        if let Some((_, shm)) = inner.state.shm.take() {
+            backend.destroy_object(&shm.id()).ok();
         }
         for (_, output) in inner.state.outputs.drain() {
             release_output(&self.conn, output);

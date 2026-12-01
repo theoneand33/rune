@@ -55,6 +55,8 @@ pub use limits::ImageLimits;
 pub use mips::downsample_rgba_to as downsample_rgba;
 #[doc(hidden)]
 pub use mips::scaled_dimensions;
+#[doc(hidden)]
+pub use from_url::file_path;
 pub use pixels::Pixels;
 pub use place::Align;
 pub use place::ImageFilter;
