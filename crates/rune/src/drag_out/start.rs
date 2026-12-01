@@ -28,18 +28,19 @@ pub(crate) fn capture_and_notify(
 
 /// Starts the OS drag `start` armed on `window`: pictures what it drags from `source` unless the
 /// item brings its own image, and when the drag ends queues its outcome for the runtime
-/// (`drag_end_sink`) and calls `wake` so the host runs it.
+/// (`drag_end_sink`) and calls `wake` so the host runs it. `wake` may run off the main thread.
 pub(crate) fn begin_from(
     window: &winit::window::Window,
     rt: &crate::runtime::RuntimeCore,
     start: DragOutStart,
     source: Option<SnapshotSource<'_>>,
-    wake: impl FnOnce() + 'static,
+    wake: crate::Waker,
 ) {
     let image = capture_and_notify(&start.item, rt.clear_color(), start.rect, source);
     let (sink, path) = (rt.drag_end_sink(), start.path.clone());
+    let ended = wake.clone();
     super::begin(window, start, image, Box::new(move |outcome| {
         sink.borrow_mut().push((path, outcome));
-        wake();
-    }));
+        ended();
+    }), wake);
 }

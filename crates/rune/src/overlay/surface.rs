@@ -151,6 +151,14 @@ impl OverlayCore {
     #[allow(unsafe_code)]
     pub(super) fn attach(&mut self, app: &mut dyn OverlayApp, backing: Backing, scale: f32) -> Option<Live> {
         if self.poll_terminal_gpu_loss(app) { return None; }
+        app.rt_mut().set_os_drag(match &backing {
+            Backing::Window(window) => crate::drag_out::overlay_window_drags(window),
+            #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+            Backing::Layer(layer) => layer.drags_out(),
+            // Its X window isn't winit's, so nothing starts a drag from it.
+            #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+            Backing::Xwayland(_) => false,
+        });
         // First, before the surface binds the view (macOS may observe it).
         let wake = crate::sync::lock_unpoisoned(&self.shared.wake).clone();
         let a11y = wake.and_then(|wake| match &backing {

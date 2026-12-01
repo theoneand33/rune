@@ -1,7 +1,8 @@
 //! A Wayland layer-shell surface for overlays: `zwlr_layer_shell_v1` on winit's own display
 //! connection, in a private event queue with its own seat. The surface reserves no space;
 //! input regions and the rendered buffer share a commit. Global pointer observation and
-//! capture exclusion are unavailable. wgpu draws through the raw `wl_surface`.
+//! capture exclusion are unavailable. wgpu draws through the raw `wl_surface`. Drag and drop
+//! goes through the seat's data device (`dnd`).
 
 use std::os::fd::{OwnedFd, RawFd};
 use std::ptr::NonNull;
@@ -34,6 +35,8 @@ mod activation;
 mod compose;
 mod dead;
 mod devices;
+mod dnd;
+pub(crate) use dnd::FileInput;
 mod globals;
 mod surface;
 mod sync;
@@ -50,6 +53,7 @@ pub(crate) enum Input {
     Focus(bool), Key(crate::KeyEvent), KeyRepeat(crate::KeyEvent), KeyUp(crate::KeyEvent),
     Physical(crate::PhysicalInput, Option<crate::KeyEvent>),
     Ime(crate::Ime),
+    Files(FileInput),
 }
 
 /// Whether the pointer is over the surface: the serial of its enter, which setting a cursor
@@ -141,6 +145,7 @@ struct State {
     /// The serial of the user's last key, pointer button, touch press, or keyboard focus enter on
     /// the surface, which an activation token request presents as proof of interaction.
     input_serial: activation_machine::InputSerial,
+    dnd: dnd::Dnd,
 }
 
 impl Dispatch<WlSeat, ()> for State {

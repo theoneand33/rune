@@ -105,6 +105,17 @@ impl OverlayCore {
                 self.native_pointer_leave(app);
                 return;
             }
+            Input::Files(files) => {
+                use crate::platform::layer_shell::FileInput;
+                let zoom = app.rt().zoom();
+                let rt = app.rt_mut();
+                match files {
+                    FileInput::Hover(paths, x, y) => rt.drag_files(paths, Some((x / zoom, y / zoom))),
+                    FileInput::Move(x, y) => { self.dirty |= rt.drag_files_to(Some((x / zoom, y / zoom))); return; }
+                    FileInput::Leave => rt.drag_files_leave(),
+                    FileInput::Drop(paths, x, y) => rt.drop_files(paths, Some((x / zoom, y / zoom))),
+                }
+            }
             Input::Button(down) => {
                 self.native_button(app, crate::PointerButton::Primary, down);
                 if !self.dispatch_immediate_pointer(app) { self.release_frame_hold(); }

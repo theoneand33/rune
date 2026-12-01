@@ -71,7 +71,7 @@ impl LayerSurface {
                     None,
                 )
             };
-        let state = State {
+        let mut state = State {
             output: output_machine::SurfaceOutput::new(output_id),
             released_outputs: Some(globals.released_outputs()),
             surface: Some(surface.clone()),
@@ -84,8 +84,10 @@ impl LayerSurface {
             scale,
             fractional_scale,
             viewport,
+            dnd: dnd::Dnd::new(globals.data_device_manager(), globals.shm()),
             ..State::default()
         };
+        if let Some(seat) = &seat { state.dnd.attach(seat, &qh); }
         let seen_drain_gen = globals.inner_drain_gen();
         let mut this = LayerSurface {
             namespace: namespace.to_owned(),
@@ -116,7 +118,9 @@ impl LayerSurface {
     /// Attaches the overlay event loop's waker so an exclusive keyboard hold is monitored by the
     /// stall watchdog (`layer_shell_machine::key_watchdog`). Pass the same `hold_keys` given to
     /// [`LayerSurface::new`]: a recreated surface already holding exclusive keys is armed at once.
+    /// The waker also tells the overlay when a dropped file list has been read.
     pub(crate) fn watch_exclusive_keys(&mut self, wake: Waker, hold_keys: bool) {
+        self.state.dnd.wake = Some(wake.clone());
         self.wake = Some(wake);
         if keyboard::interactivity(self.options.keys, self.layer.version(), hold_keys)
             == keyboard::Interactivity::Exclusive
@@ -248,7 +252,21 @@ impl LayerSurface {
         if self.seat.is_none() && self.state.want_pointer {
             self.seat = self.globals.bind_seat(&self.queue.handle());
         }
-        if let Some(seat) = &self.seat { self.state.update_seat(seat, &self.queue.handle()); }
+        if let Some(seat) = &self.seat {
+            self.state.update_seat(seat, &self.queue.handle());
+            self.state.dnd.attach(seat, &self.queue.handle());
+        }
+    }
+
+    /// Whether this surface starts OS drags: the compositor has a data device for its seat.
+    pub fn drags_out(&self) -> bool { self.state.dnd.drags_out() }
+
+    /// Starts the drag a pointer move asked for; `done` runs once it ends. `scale` is the
+    /// surface's, for the drag icon.
+    pub fn start_drag(&mut self, start: crate::drag_out::DragOutStart, picture: Option<crate::drag_out::DragImage>, scale: i32, done: Box<dyn FnOnce(crate::DragOutcome)>) {
+        let qh = self.queue.handle();
+        self.state.dnd.start(&qh, self.globals.compositor(), &self.surface, scale, start, picture, done);
+        self.flush_checked();
     }
 
     /// Asks for keyboard interactivity: exclusive for `KeyPolicy::Exclusive`, else on demand.
@@ -542,6 +560,7 @@ impl LayerSurface {
         // read marks `CloseSyncState::Answered` and waits until after `reconcile_output` so an
         // output unplug in the same read still resolves as `OutputGone` rather than `Closed`.
         let dispatch_err = self.queue.dispatch_pending(&mut self.state).err().or(inner_err);
+        self.state.dnd.poll(&mut self.state.input);
         self.globals.flush_globals_queue();
         self.state.reconcile_output(&self.globals, &qh);
         if matches!(self.state.close_sync, CloseSyncState::Answered) {
@@ -639,6 +658,7 @@ impl Drop for LayerSurface {
         if let Some(fs) = self.state.fractional_scale.take() { fs.destroy(); }
         if let Some(vp) = self.state.viewport.take() { vp.destroy(); }
         if let Some(ti) = self.state.text_input.take() { ti.destroy(); }
+        self.state.dnd.destroy();
         if let Some(shape) = self.state.shape.take() { shape.destroy(); }
         // `shapes` (`wp_cursor_shape_manager_v1`) is owned by `SharedGlobals`: drop the handle
         // without destroying the shared global.
