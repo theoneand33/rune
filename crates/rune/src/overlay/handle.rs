@@ -95,6 +95,7 @@ impl SharedCore {
     fn capabilities(&self) -> crate::OverlayCapabilities { crate::sync::lock_unpoisoned(&self.native).1 }
     fn set_exclude_from_capture(&self, exclude: bool) { self.request(|q| q.exclude_from_capture = Some(exclude)); }
     fn set_xwayland_input(&self, allow: bool) { self.request(|q| q.xwayland_input = Some(allow)); }
+    fn set_overlap_panels(&self, overlap: bool) { self.request(|q| q.overlap_panels = Some(overlap)); }
     fn set_inhibit_idle(&self, inhibit: bool) {
         if self.is_closed() {
             return;
@@ -322,6 +323,9 @@ impl<T: 'static> OverlayHandle<T> {
     /// a call before `show` in the same turn covers that show.
     #[inline(always)]
     pub fn set_xwayland_input(&self, allow: bool) { self.shared.core.set_xwayland_input(allow); }
+    /// Changes `OverlayOptions::overlap_panels`. A shown layer-shell surface is re-placed.
+    #[inline(always)]
+    pub fn set_overlap_panels(&self, overlap: bool) { self.shared.core.set_overlap_panels(overlap); }
     /// Changes `OverlayOptions::inhibit_idle`, shown or not; the latest call in one event-loop
     /// turn wins. On Wayland layer-shell, a shown surface takes or lets go of its
     /// `zwp_idle_inhibitor_v1` at once without a frame and refreshes
