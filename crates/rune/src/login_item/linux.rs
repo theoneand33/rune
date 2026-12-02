@@ -109,6 +109,18 @@ pub(super) fn format_exec_line(exe: &str, args: &[String]) -> String {
     out
 }
 
+/// The file to launch at login. An AppImage runs from a mount point that changes on every launch,
+/// so `$APPIMAGE` (the AppImage file itself) wins over the running executable.
+pub(super) fn launch_exe(
+    appimage: Option<OsString>,
+    current_exe: impl FnOnce() -> std::io::Result<PathBuf>,
+) -> std::io::Result<PathBuf> {
+    match appimage.filter(|p| !p.is_empty()) {
+        Some(file) => Ok(PathBuf::from(file)),
+        None => current_exe(),
+    }
+}
+
 /// Builds the full `.desktop` file contents for an XDG autostart entry.
 pub(super) fn format_desktop_entry(display_name: &str, exe: &str, args: &[String]) -> String {
     format!(
@@ -242,7 +254,7 @@ pub(super) mod live {
         let dir = autostart_dir_from_env(|k| std::env::var_os(k)).ok_or_else(|| {
             LoginItemError::Unsupported("no XDG_CONFIG_HOME or HOME directory found".into())
         })?;
-        let exe = std::env::current_exe()
+        let exe = super::launch_exe(std::env::var_os("APPIMAGE"), std::env::current_exe)
             .map_err(|e| LoginItemError::Failed(format!("current exe: {e}")))?;
         let exe_str = exe.to_str().ok_or_else(|| {
             LoginItemError::Invalid("executable path is not valid UTF-8".into())
