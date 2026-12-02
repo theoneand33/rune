@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use super::linux::{
     autostart_dir_from_env, desktop_filename, disable_in_dir, enable_in_dir,
     escape_desktop_string, format_desktop_entry, format_exec_arg, format_exec_line,
-    parse_desktop_entry_status, status_in_dir,
+    launch_exe, parse_desktop_entry_status, status_in_dir,
 };
 use super::macos::{
     SM_ERROR_OPERATION_NOT_PERMITTED, SM_STATUS_ENABLED, SM_STATUS_NOT_FOUND,
@@ -282,4 +282,13 @@ fn linux_desktop_entry_parse_and_temp_dir_round_trip() {
     assert_eq!(disable_in_dir(&temp_dir, id), Ok(LoginItemStatus::Disabled));
 
     std::fs::remove_dir_all(&temp_dir).ok();
+}
+
+#[test]
+fn appimage_launches_from_its_file_not_its_mount() {
+    let mount = || Ok(PathBuf::from("/tmp/.mount_RippleX/usr/bin/ripple"));
+    let image = launch_exe(Some(OsString::from("/home/a/Apps/Ripple.AppImage")), mount).unwrap();
+    assert_eq!(image, PathBuf::from("/home/a/Apps/Ripple.AppImage"));
+    assert_eq!(launch_exe(None, mount).unwrap(), PathBuf::from("/tmp/.mount_RippleX/usr/bin/ripple"));
+    assert_eq!(launch_exe(Some(OsString::new()), mount).unwrap(), PathBuf::from("/tmp/.mount_RippleX/usr/bin/ripple"));
 }
